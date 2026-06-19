@@ -37,9 +37,9 @@ pred = "predict_type.cli:main"
 predict-type = "predict_type.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/YOUR_USERNAME/predict-type"
-Repository = "https://github.com/YOUR_USERNAME/predict-type"
-Issues = "https://github.com/YOUR_USERNAME/predict-type/issues"
+Homepage = "https://github.com/blakkhatt/predict-type"
+Repository = "https://github.com/blakkhatt/predict-type"
+Issues = "https://github.com/blakkhatt/predict-type/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]

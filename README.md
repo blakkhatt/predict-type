@@ -23,7 +23,7 @@ Save hours of typing. Runs natively in PowerShell, Git Bash, CMD, and Unix shell
 ### Linux / macOS / WSL / Git Bash
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/predict-type.git
+git clone https://github.com/blakkhatt/predict-type.git
 cd predict-type
 ./scripts/install.sh
 ```
@@ -31,7 +31,7 @@ cd predict-type
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/YOUR_USERNAME/predict-type.git
+git clone https://github.com/blakkhatt/predict-type.git
 cd predict-type
 .\scripts\install.ps1
 ```
@@ -39,7 +39,7 @@ cd predict-type
 Or use pip (works everywhere):
 
 ```bash
-pip install git+https://github.com/YOUR_USERNAME/predict-type.git
+pip install git+https://github.com/blakkhatt/predict-type.git
 ```
 
 The commands `pred` and `predict-type` become available after adding the install directory to PATH.
@@ -153,7 +153,7 @@ predict-type/
 ## Development
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/predict-type.git
+git clone https://github.com/blakkhatt/predict-type.git
 cd predict-type
 python -m pip install -e .
 pred --version
@@ -164,7 +164,7 @@ pred --version
 1. Create a new repo on GitHub called `predict-type`
 2. In this directory:
    ```bash
-   git remote add origin git@github.com:YOUR_USERNAME/predict-type.git
+   git remote add origin git@github.com:blakkhatt/predict-type.git
    git push -u origin main
    ```
 

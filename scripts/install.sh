@@ -143,4 +143,4 @@ echo "For the best experience also install zsh + autosuggestions:"
 echo "  sudo apt install -y zsh zsh-autosuggestions zsh-syntax-highlighting"
 echo "  zsh"
 echo
-echo "Full docs: https://github.com/YOUR_USERNAME/predict-type"
+echo "Full docs: https://github.com/blakkhatt/predict-type"
