@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "predict-type"
-version = "0.1.0"
-description = "Predict your next shell command from history. Cross-platform (Linux + Windows PowerShell + Git Bash)."
+version = "0.2.0"
+description = "Predict your next shell command from history + Grok/Ollama AI. Cross-platform (Linux + Windows PowerShell + Git Bash)."
 readme = "README.md"
 license = {text = "MIT"}
 authors = [

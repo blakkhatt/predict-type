@@ -260,6 +260,31 @@ class Predictor:
 
         return matches[:limit]
 
+    def predict_with_ai(self, prefix: str, limit: int = 8, use_ai: bool = True):
+        """Blend history predictions with AI suggestions when available."""
+        history_matches = self.predict(prefix, limit=limit)
+        if not use_ai:
+            return history_matches
+
+        try:
+            from .ai_predictor import ai_suggest
+            ai_matches = ai_suggest(prefix, self.commands, limit=limit)
+        except Exception:
+            ai_matches = []
+
+        if not ai_matches:
+            return history_matches
+
+        merged = []
+        seen = set()
+        for cmd in ai_matches + history_matches:
+            if cmd not in seen:
+                seen.add(cmd)
+                merged.append(cmd)
+            if len(merged) >= limit:
+                break
+        return merged
+
     def predict_next_token(self, prefix: str, limit: int = 5):
         """Suggest the most probable next word/token."""
         tokens = re.findall(r"\S+", prefix.strip())

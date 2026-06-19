@@ -8,6 +8,12 @@ import sys
 
 from .predictor import Predictor, get_default_history
 
+try:
+    from .ai_predictor import ai_available
+except ImportError:
+    def ai_available():
+        return None
+
 DEFAULT_HISTORY = get_default_history()
 
 
@@ -21,10 +27,20 @@ def format_suggestions(suggestions, next_tokens=None):
     return "\n".join(lines)
 
 
-def interactive_mode(predictor: Predictor):
+def interactive_mode(predictor: Predictor, use_ai: bool = False, limit: int = 8):
     print("pred interactive  |  type partial command + Enter for suggestions")
     print("!N to pick a suggestion,  quit / Ctrl-D / Ctrl-C to exit")
-    print(f"Loaded {len(predictor.commands)} commands from history.\n")
+    print(f"Loaded {len(predictor.commands)} commands from history.")
+    if use_ai:
+        backend = ai_available()
+        if backend:
+            print(f"AI predictions enabled ({backend}).")
+    print()
+
+    def get_suggestions(prefix: str):
+        if use_ai:
+            return predictor.predict_with_ai(prefix, limit=limit, use_ai=True)
+        return predictor.predict(prefix, limit=limit)
 
     # readline is great on Unix but unreliable or missing on Windows.
     # We make completion optional and graceful.
@@ -73,7 +89,7 @@ def interactive_mode(predictor: Predictor):
                 print("No such suggestion")
             continue
 
-        suggestions = predictor.predict(user, limit=8)
+        suggestions = get_suggestions(user)
         next_toks = predictor.predict_next_token(user, limit=4)
         print(format_suggestions(suggestions, next_toks))
         print()
@@ -103,20 +119,30 @@ def main():
         help="History file to learn from"
     )
     parser.add_argument(
+        "--ai", "-a", action="store_true",
+        help="Use Grok/Ollama AI to enhance predictions (or set PRED_AI=1)"
+    )
+    parser.add_argument(
         "--no-interactive", "-n", action="store_true",
         help="Disable interactive mode"
     )
     parser.add_argument(
         "--version", "-V", action="version",
-        version="%(prog)s 0.1.0"
+        version="%(prog)s 0.2.0"
     )
 
     args = parser.parse_args()
     predictor = Predictor(args.history)
     limit = args.list or 8
+    use_ai = args.ai or os.environ.get("PRED_AI", "").lower() in ("1", "true", "yes")
+
+    def get_suggestions(prefix: str):
+        if use_ai:
+            return predictor.predict_with_ai(prefix, limit=limit, use_ai=True)
+        return predictor.predict(prefix, limit=limit)
 
     if args.prefix:
-        suggestions = predictor.predict(args.prefix, limit=limit)
+        suggestions = get_suggestions(args.prefix)
         if args.top:
             if suggestions:
                 print(suggestions[0])
@@ -130,9 +156,9 @@ def main():
 
     # No prefix given
     if not args.no_interactive:
-        interactive_mode(predictor)
+        interactive_mode(predictor, use_ai=use_ai, limit=limit)
     else:
-        for cmd in predictor.predict("", limit=limit):
+        for cmd in get_suggestions(""):
             print(cmd)
 
 

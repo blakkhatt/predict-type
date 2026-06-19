@@ -5,7 +5,11 @@
 # Usage:
 #   curl -fsSL ... | bash
 #   or
-#   ./scripts/install.sh [--user|--system]
+#   ./scripts/install.sh [--here|--user|--system]
+#
+#   --here   (default) local repo only — no ~/.bashrc changes
+#   --user   install symlinks to ~/.local/bin + shell rc
+#   --system install to /usr/local/bin (sudo)
 #
 # Features:
 #   - Installs the Python CLI to ~/.local/bin (or /usr/local/bin)
@@ -20,9 +24,21 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON_SCRIPT_DIR="$REPO_ROOT/bin"
 
-INSTALL_MODE="${1:-user}"   # user | system
+INSTALL_MODE="${1:---here}"   # --here | user | system
 DEST_DIR=""
 RC_FILES=()
+
+if [[ "$INSTALL_MODE" == "--here" || "$INSTALL_MODE" == "here" ]]; then
+    chmod +x "$REPO_ROOT/scripts/activate-here.sh"
+    echo "✅ Local-only setup (this machine, this repo)."
+    echo
+    echo "Activate when you want predictive typing:"
+    echo "  source $REPO_ROOT/scripts/activate-here.sh"
+    echo
+    echo "Then: pred 'git co'   or   pred --ai 'docker run'"
+    echo "In zsh: Ctrl+Space for AI completion while typing."
+    exit 0
+fi
 
 if [[ "$INSTALL_MODE" == "system" ]]; then
     DEST_DIR="/usr/local/bin"
@@ -33,22 +49,27 @@ else
     echo "Installing for current user to $DEST_DIR..."
 fi
 
-# --- Install the Python scripts ---
-echo "→ Copying CLI scripts..."
+# --- Install the Python scripts (symlink so package imports work) ---
+echo "→ Linking CLI scripts..."
 
 for name in pred predict-type; do
     src="$PYTHON_SCRIPT_DIR/$name"
     dst="$DEST_DIR/$name"
 
-    if [[ -f "$dst" && ! "$dst" -ef "$src" ]]; then
+    if [[ -L "$dst" && "$(readlink "$dst")" == "$src" ]]; then
+        echo "   $dst already linked"
+        continue
+    fi
+
+    if [[ -e "$dst" && ! "$dst" -ef "$src" ]]; then
         backup="${dst}.bak.$(date +%s)"
-        cp "$dst" "$backup"
+        mv "$dst" "$backup"
         echo "   Backed up existing $name to $backup"
     fi
 
-    cp "$src" "$dst"
-    chmod +x "$dst"
-    echo "   Installed $dst"
+    ln -sf "$src" "$dst"
+    chmod +x "$src"
+    echo "   Linked $dst -> $src"
 done
 
 # Ensure DEST_DIR is in PATH for the current session (user mode)
@@ -86,6 +107,8 @@ add_to_rc() {
 
 $marker
 export PATH="\$HOME/.local/bin:\$PATH"
+export PRED_TYPE_HOME="$REPO_ROOT"
+export PYTHONPATH="\$PRED_TYPE_HOME:\${PYTHONPATH:-}"
 
 # pred - fast command predictor
 alias pred='pred'
@@ -108,6 +131,24 @@ fi
 
 # Optional: nice defaults
 export FZF_DEFAULT_OPTS="--height 40% --layout=reverse --border --info=inline"
+
+# AI-enhanced predictions (Grok via ~/.grok/auth.json or XAI_API_KEY)
+export PRED_AI=1
+
+# Zsh: Ctrl+Space asks Grok to predict your current partial command
+if [[ -n "\${ZSH_VERSION:-}" ]]; then
+    pred-ai-complete() {
+        local suggestion
+        suggestion=\$(pred --top --ai "\$BUFFER" 2>/dev/null)
+        if [[ -n "\$suggestion" ]]; then
+            BUFFER="\$suggestion"
+            CURSOR=\${#BUFFER}
+            zle redisplay
+        fi
+    }
+    zle -N pred-ai-complete
+    bindkey '^ ' pred-ai-complete 2>/dev/null || true
+fi
 $end_marker
 EOF
 
