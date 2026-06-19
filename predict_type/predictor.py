@@ -3,46 +3,171 @@ Core predictor logic.
 
 Loads shell history, builds simple frequency + bigram model,
 and returns ranked command suggestions.
+
+Cross-platform support:
+- Linux / macOS / WSL: bash, zsh
+- Windows: Git Bash / MSYS2 (bash history), PowerShell / pwsh
 """
 
 import os
 import re
+import sys
 import collections
 from pathlib import Path
 
-DEFAULT_HISTORY = os.environ.get("HISTFILE", os.path.expanduser("~/.bash_history"))
+
+def _get_powershell_history_paths():
+    """Return possible PowerShell history file locations (Windows)."""
+    paths = []
+    appdata = os.environ.get("APPDATA", "")
+
+    if appdata:
+        # Windows PowerShell 5.1
+        paths.append(os.path.join(
+            appdata, "Microsoft", "Windows", "PowerShell", "PSReadLine", "ConsoleHost_history.txt"
+        ))
+        # PowerShell 7+ (pwsh)
+        paths.append(os.path.join(
+            appdata, "Microsoft", "PowerShell", "PSReadLine", "ConsoleHost_history.txt"
+        ))
+
+    # Also try user profile based path as fallback
+    userprofile = os.environ.get("USERPROFILE", "")
+    if userprofile:
+        paths.append(os.path.join(
+            userprofile, "AppData", "Roaming", "Microsoft", "Windows", "PowerShell",
+            "PSReadLine", "ConsoleHost_history.txt"
+        ))
+        paths.append(os.path.join(
+            userprofile, "AppData", "Roaming", "Microsoft", "PowerShell",
+            "PSReadLine", "ConsoleHost_history.txt"
+        ))
+
+    return paths
+
+
+def get_default_history():
+    """
+    Return the best guess for the user's shell history file.
+    Works on Linux, macOS, WSL, Git Bash, and Windows (PowerShell).
+    """
+    # 1. Respect explicit HISTFILE if set (common in bash/zsh)
+    histfile = os.environ.get("HISTFILE")
+    if histfile:
+        p = Path(histfile).expanduser()
+        if p.exists():
+            return str(p)
+
+    # 2. Windows detection
+    if os.name == "nt" or sys.platform.startswith("win"):
+        # Prefer existing PowerShell histories
+        for candidate in _get_powershell_history_paths():
+            p = Path(candidate).expanduser()
+            if p.exists():
+                return str(p)
+
+        # Git Bash / MSYS / Cygwin style home
+        bash_hist = Path("~/.bash_history").expanduser()
+        if bash_hist.exists():
+            return str(bash_hist)
+
+        # Last resort: try to find any ConsoleHost_history
+        for candidate in _get_powershell_history_paths():
+            return candidate  # return first possible even if not exist yet
+
+        # Fallback
+        return str(Path("~/.bash_history").expanduser())
+
+    # 3. Unix-like (Linux, macOS, WSL, Git Bash on Windows when os.name != nt)
+    # Try common zsh/bash locations
+    candidates = [
+        Path("~/.bash_history").expanduser(),
+        Path("~/.zsh_history").expanduser(),
+        Path("~/.local/share/fish/fish_history").expanduser(),  # fish (different format, still usable)
+    ]
+
+    for cand in candidates:
+        if cand.exists():
+            return str(cand)
+
+    # Return bash as default even if it doesn't exist yet (will be created)
+    return str(Path("~/.bash_history").expanduser())
+
+
+DEFAULT_HISTORY = get_default_history()
 MAX_HISTORY_LINES = 20000
 
 
-def load_history(path: str = DEFAULT_HISTORY, max_lines: int = MAX_HISTORY_LINES):
-    """Load and clean history.
+def _normalize_history_line(line: str) -> str:
+    """Strip shell-specific history metadata and return clean command."""
+    line = line.strip()
+    if not line:
+        return ""
 
-    Returns list of commands with most recent last.
-    Deduplicates while preserving recency.
+    # Zsh extended history: : 1699123456:0;ls -l
+    # or with duration: : 1699123456:0;command here
+    if line.startswith(": ") and ";" in line:
+        parts = line.split(";", 1)
+        if len(parts) > 1:
+            line = parts[1].strip()
+
+    # Bash zsh timestamp markers like #1234567890 (ignore)
+    if line.startswith("#") and len(line) > 1 and line[1:].isdigit():
+        return ""
+
+    # Respect HISTCONTROL=ignorespace (leading space)
+    if line.startswith(" "):
+        return ""
+
+    return line
+
+
+def load_history(path: str = DEFAULT_HISTORY, max_lines: int = MAX_HISTORY_LINES):
+    """Load and clean history from a file.
+
+    Supports:
+      - Bash history
+      - Zsh history (including extended :timestamp; format)
+      - PowerShell / pwsh ConsoleHost_history.txt
+      - Git Bash on Windows
+
+    Returns list of clean commands, most recent last.
+    Deduplicates preserving recency.
     """
     commands = []
     p = Path(path).expanduser()
 
     try:
         with open(p, "r", encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                # Skip zsh/bash timestamp markers: #1234567890
-                if line.startswith("#") and line[1:].isdigit():
-                    continue
-                # Respect HISTCONTROL=ignorespace
-                if line.startswith(" "):
-                    continue
-                commands.append(line)
+            for raw in f:
+                clean = _normalize_history_line(raw)
+                if clean:
+                    commands.append(clean)
     except FileNotFoundError:
+        pass
+    except Exception:
+        # Be robust on weird files
         pass
 
     # Dedup while keeping last (most recent) occurrence
     seen = set()
     deduped = []
     for cmd in reversed(commands[-max_lines:]):
+        if cmd not in seen:
+            seen.add(cmd)
+            deduped.append(cmd)
+    return list(reversed(deduped))
+
+
+def load_histories(paths, max_lines: int = MAX_HISTORY_LINES):
+    """Load and merge history from multiple files (e.g. bash + powershell)."""
+    all_cmds = []
+    for p in paths:
+        all_cmds.extend(load_history(p, max_lines=max_lines))
+    # Re-dedup across files, most recent wins
+    seen = set()
+    deduped = []
+    for cmd in reversed(all_cmds[-max_lines:]):
         if cmd not in seen:
             seen.add(cmd)
             deduped.append(cmd)
@@ -60,9 +185,23 @@ def build_token_model(commands):
 
 
 class Predictor:
-    def __init__(self, history_path: str = DEFAULT_HISTORY):
+    def __init__(self, history_path=None):
+        """
+        history_path: str or list of str
+            Path(s) to history file(s). If None, auto-detects the best one
+            for the current platform (Linux, Windows PowerShell, Git Bash, etc).
+        """
+        if history_path is None:
+            history_path = get_default_history()
+
         self.history_path = history_path
-        self.commands = load_history(history_path)
+        self.history_files = [history_path] if isinstance(history_path, (str, os.PathLike)) else list(history_path)
+
+        if len(self.history_files) > 1:
+            self.commands = load_histories(self.history_files)
+        else:
+            self.commands = load_history(self.history_files[0])
+
         self.token_model = build_token_model(self.commands)
 
     def predict(self, prefix: str, limit: int = 8):

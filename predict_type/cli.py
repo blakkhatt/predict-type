@@ -3,9 +3,12 @@ Command-line interface for pred / predict-type.
 """
 
 import argparse
+import os
 import sys
 
-from .predictor import Predictor, DEFAULT_HISTORY
+from .predictor import Predictor, get_default_history
+
+DEFAULT_HISTORY = get_default_history()
 
 
 def format_suggestions(suggestions, next_tokens=None):
@@ -19,23 +22,34 @@ def format_suggestions(suggestions, next_tokens=None):
 
 
 def interactive_mode(predictor: Predictor):
-    import readline
-
     print("pred interactive  |  type partial command + Enter for suggestions")
-    print("TAB for completion,  !N to pick suggestion,  quit / Ctrl-D to exit")
+    print("!N to pick a suggestion,  quit / Ctrl-D / Ctrl-C to exit")
     print(f"Loaded {len(predictor.commands)} commands from history.\n")
 
-    def completer(text, state):
-        buffer = readline.get_line_buffer()
-        matches = [cmd for cmd in predictor.commands if cmd.startswith(buffer)]
-        try:
-            return matches[state]
-        except IndexError:
-            return None
+    # readline is great on Unix but unreliable or missing on Windows.
+    # We make completion optional and graceful.
+    use_readline = False
+    try:
+        import readline
+        # Only enable on platforms where GNU readline is likely present
+        if hasattr(readline, "set_completer") and not (os.name == "nt" or sys.platform.startswith("win")):
+            def completer(text, state):
+                buffer = readline.get_line_buffer()
+                matches = [cmd for cmd in predictor.commands if cmd.startswith(buffer)]
+                try:
+                    return matches[state]
+                except IndexError:
+                    return None
 
-    readline.set_completer(completer)
-    readline.parse_and_bind("tab: complete")
-    readline.set_completer_delims(" \t\n`~!@#$%^&*()=+[{]}\\|;:'\",<>?")
+            readline.set_completer(completer)
+            readline.parse_and_bind("tab: complete")
+            readline.set_completer_delims(" \t\n`~!@#$%^&*()=+[{]}\\|;:'\",<>?")
+            use_readline = True
+            print("TAB completion enabled.\n")
+        else:
+            print("(TAB completion disabled on this platform — type and press Enter)\n")
+    except Exception:
+        print("(Basic input mode — no TAB completion)\n")
 
     while True:
         try:
